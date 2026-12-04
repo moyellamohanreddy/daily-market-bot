@@ -1,9 +1,6 @@
 name: Daily Market Update
 
 on:
-  schedule:
-    # Runs at 03:25 UTC (8:55 AM IST) Monday through Friday
-    - cron: '25 3 * * 1-5'
   workflow_dispatch:
 
 jobs:
