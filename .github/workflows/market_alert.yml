@@ -2,22 +2,23 @@ name: Daily Market Update
 
 on:
   schedule:
-    # Runs at 03:00 UTC (8:30 AM IST) Monday through Friday
+    # Runs at 03:25 UTC (8:55 AM IST) Monday through Friday
     - cron: '25 3 * * 1-5'
   workflow_dispatch:
 
 jobs:
   run-market-agent:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Install dependencies
         run: pip install -r requirements.txt
