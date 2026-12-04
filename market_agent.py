@@ -2,41 +2,7 @@ import os
 import sys
 import traceback
 import requests
-from google import genai
-from google.genai import types
-
-PROMPT = """
-Search trusted financial sources (NSE India, Yahoo Finance, Investing.com, MarketWatch) for the latest market data and return ONLY this exact format with no extra commentary:
-
-*Dow Jones*
-• Current: 
-• Highest: 
-• Lowest: 
-• Change (%): (specify positive or negative)
-
-*NASDAQ*
-• Current: 
-• Highest: 
-• Lowest: 
-• Change (%): (specify positive or negative)
-
-*India VIX*
-• Current: 
-• Highest: 
-• Lowest: 
-• Change (%): (specify positive or negative)
-
-*NSE India*
-• Advances: 
-• Declines: 
-• Advance/Decline Ratio: 
-
-*GIFT Nifty*
-• Current: 
-• Highest: 
-• Lowest: 
-• Change (%): (specify positive or negative)
-"""
+import yfinance as yf
 
 def write_summary(message):
     summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -44,29 +10,64 @@ def write_summary(message):
         with open(summary_file, "a", encoding="utf-8") as f:
             f.write(message + "\n")
 
-def get_market_update():
-    print("1. Initializing Gemini client...", flush=True)
-    api_key = os.environ["GEMINI_API_KEY"].strip()
-    client = genai.Client(api_key=api_key)
-    
-    print("2. Searching market data via Gemini...", flush=True)
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=PROMPT,
-        config=types.GenerateContentConfig(
-            tools=[{"google_search": {}}],
-            temperature=0.0,
-        ),
+def get_yahoo_index(ticker):
+    data = yf.Ticker(ticker).history(period="2d")
+    if len(data) < 2:
+        latest = data.iloc[-1]
+        prev_close = latest["Open"]
+    else:
+        latest = data.iloc[-1]
+        prev_close = data.iloc[-2]["Close"]
+
+    current = float(latest["Close"])
+    high = float(latest["High"])
+    low = float(latest["Low"])
+    pct_change = ((current - prev_close) / prev_close) * 100
+    direction = "Positive" if pct_change >= 0 else "Negative"
+    return (
+        f"• Current: {current:,.2f}\n"
+        f"• Highest: {high:,.2f}\n"
+        f"• Lowest: {low:,.2f}\n"
+        f"• Change (%): {direction} by {pct_change:+.2f}%"
     )
-    print("3. Data received from Gemini.", flush=True)
-    return response.text
+
+def get_nse_breadth():
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json",
+    }
+    session = requests.Session()
+    session.get("https://www.nseindia.com", headers=headers, timeout=15)
+    res = session.get("https://www.nseindia.com/api/market-data-pre-open?key=ALL", headers=headers, timeout=15)
+    if res.ok:
+        data = res.json()
+        adv = data.get("advances", "N/A")
+        dec = data.get("declines", "N/A")
+        ratio = round(adv / dec, 2) if isinstance(adv, int) and isinstance(dec, int) and dec > 0 else "N/A"
+        return f"• Advances: {adv}\n• Declines: {dec}\n• Advance/Decline Ratio: {ratio}"
+    return "• Advances: N/A (Market closed)\n• Declines: N/A\n• Advance/Decline Ratio: N/A"
+
+def build_report():
+    dow = get_yahoo_index("^DJI")
+    nasdaq = get_yahoo_index("^IXIC")
+    vix = get_yahoo_index("^INDIAVIX")
+    nse = get_nse_breadth()
+    # Nifty 50 futures/index proxy (^NSEI)
+    nifty = get_yahoo_index("^NSEI")
+
+    return (
+        f"*Dow Jones*\n{dow}\n\n"
+        f"*NASDAQ*\n{nasdaq}\n\n"
+        f"*India VIX*\n{vix}\n\n"
+        f"*NSE India*\n{nse}\n\n"
+        f"*Nifty / GIFT Nifty Proxy*\n{nifty}"
+    )
 
 def send_telegram_message(text):
-    print("4. Sending message to Telegram...", flush=True)
     bot_token = os.environ["TELEGRAM_BOT_TOKEN"].strip()
     chat_id = os.environ["TELEGRAM_CHAT_ID"].strip()
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-    
+
     payload = {
         "chat_id": chat_id,
         "text": f"📊 Daily Market Update\n\n{text}"
@@ -74,11 +75,10 @@ def send_telegram_message(text):
     res = requests.post(url, json=payload, timeout=30)
     if not res.ok:
         raise RuntimeError(f"Telegram API Error {res.status_code}: {res.text}")
-    print("5. Telegram message sent!", flush=True)
 
 if __name__ == "__main__":
     try:
-        report = get_market_update()
+        report = build_report()
         send_telegram_message(report)
         write_summary("### ✅ Market update sent successfully!")
     except Exception:
