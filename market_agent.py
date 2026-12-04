@@ -51,7 +51,7 @@ def get_market_update():
     
     print("2. Searching market data via Gemini...", flush=True)
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=PROMPT,
         config=types.GenerateContentConfig(
             tools=[{"google_search": {}}],
